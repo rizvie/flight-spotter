@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flight Tracker</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; background: #0a0a0f; color: #e0e0e0; }
+
+        .layout { display: flex; height: 100vh; }
+
+        /* Left panel — "In View" details */
+        .view-panel {
+            width: 380px;
+            background: #12121a;
+            border-right: 1px solid #2a2a3a;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .view-panel-header {
+            padding: 16px 20px;
+            border-bottom: 1px solid #2a2a3a;
+            background: #16161f;
+        }
+        .view-panel-header h2 { font-size: 15px; font-weight: 600; color: #60a5fa; }
+        .view-panel-header .subtitle { font-size: 11px; color: #666; margin-top: 3px; }
+        .view-panel-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 8px;
+        }
+        .view-empty {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            color: #444;
+            font-size: 13px;
+            text-align: center;
+            padding: 20px;
+        }
+
+        .view-card {
+            padding: 14px;
+            margin-bottom: 8px;
+            background: #1a1a25;
+            border-radius: 10px;
+            border: 1px solid #60a5fa22;
+            cursor: pointer;
+            transition: background 0.15s, border-color 0.15s;
+        }
+        .view-card:hover { background: #1e1e30; border-color: #60a5fa44; }
+
+        .view-card-top {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .view-logo {
+            width: 40px;
+            height: 40px;
+            border-radius: 8px;
+            background: #2a2a3a;
+            object-fit: contain;
+            flex-shrink: 0;
+        }
+        .view-logo-placeholder {
+            width: 40px;
+            height: 40px;
+            border-radius: 8px;
+            background: #2a2a3a;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            font-weight: 700;
+            color: #555;
+            flex-shrink: 0;
+        }
+        .view-title { flex: 1; min-width: 0; }
+        .view-callsign { font-size: 18px; font-weight: 700; color: #fff; font-family: 'SF Mono', 'Fira Code', monospace; }
+        .view-airline { font-size: 12px; color: #999; margin-top: 2px; }
+        .view-status-badge {
+            font-size: 10px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            padding: 3px 8px;
+            border-radius: 4px;
+            flex-shrink: 0;
+        }
+        .view-status-badge.landing { background: #f59e0b22; color: #f59e0b; }
+        .view-status-badge.approaching { background: #fb923c22; color: #fb923c; }
+        .view-status-badge.departing { background: #60a5fa22; color: #60a5fa; }
+        .view-status-badge.nearby { background: #a78bfa22; color: #a78bfa; }
+        .view-status-badge.transiting { background: #4ade8022; color: #4ade80; }
+
+        .view-route {
+            margin-top: 10px;
+            padding: 8px 10px;
+            background: #14141e;
+            border-radius: 6px;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .view-route-origin { color: #4ade80; font-weight: 600; }
+        .view-route-arrow { color: #444; font-size: 16px; }
+        .view-route-dest { color: #f59e0b; font-weight: 600; }
+        .view-route-eta {
+            margin-left: auto;
+            font-size: 13px;
+            color: #f59e0b;
+            font-weight: 700;
+        }
+
+        .view-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+            margin-top: 10px;
+        }
+        .view-detail {
+            padding: 6px 8px;
+            background: #14141e;
+            border-radius: 5px;
+        }
+        .view-detail-label { font-size: 10px; color: #555; text-transform: uppercase; letter-spacing: 0.5px; }
+        .view-detail-value { font-size: 13px; color: #ddd; margin-top: 2px; font-weight: 500; }
+
+        .view-photo {
+            margin-top: 10px;
+            border-radius: 8px;
+            overflow: hidden;
+            position: relative;
+            background: #14141e;
+        }
+        .view-photo img {
+            width: 100%;
+            height: auto;
+            display: block;
+            border-radius: 8px;
+        }
+        .view-photo-credit {
+            position: absolute;
+            bottom: 0;
+            right: 0;
+            font-size: 9px;
+            color: #aaa;
+            background: rgba(0,0,0,0.7);
+            padding: 2px 6px;
+            border-radius: 6px 0 8px 0;
+        }
+
+        .route-flag { font-size: 16px; }
+        .view-route-flag { font-size: 18px; }
+
+        /* Map */
+        #map { flex: 1; min-width: 0; }
+
+        /* Right sidebar — all flights */
+        .sidebar {
+            width: 380px;
+            background: #12121a;
+            border-left: 1px solid #2a2a3a;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .header {
+            padding: 16px 20px;
+            border-bottom: 1px solid #2a2a3a;
+            background: #16161f;
+        }
+        .header h1 { font-size: 18px; font-weight: 600; color: #fff; }
+        .header .subtitle { font-size: 12px; color: #888; margin-top: 4px; }
+
+        .stats {
+            display: flex;
+            gap: 12px;
+            padding: 12px 20px;
+            border-bottom: 1px solid #2a2a3a;
+        }
+        .stat {
+            flex: 1;
+            text-align: center;
+            padding: 8px;
+            background: #1a1a25;
+            border-radius: 8px;
+        }
+        .stat .value { font-size: 24px; font-weight: 700; color: #fff; }
+        .stat .label { font-size: 11px; color: #888; margin-top: 2px; }
+        .stat.landing .value { color: #f59e0b; }
+        .stat.visible .value { color: #60a5fa; }
+
+        .flight-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 8px;
+        }
+
+        .flight-card {
+            padding: 12px 14px;
+            margin-bottom: 6px;
+            background: #1a1a25;
+            border-radius: 8px;
+            border-left: 3px solid #333;
+            cursor: pointer;
+            transition: background 0.15s;
+        }
+        .flight-card:hover { background: #222233; }
+        .flight-card.landing { border-left-color: #f59e0b; }
+        .flight-card.approaching { border-left-color: #fb923c; }
+        .flight-card.departing { border-left-color: #60a5fa; }
+
+        .flight-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+        .flight-identity { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+
+        .airline-logo {
+            width: 32px;
+            height: 32px;
+            border-radius: 6px;
+            background: #2a2a3a;
+            object-fit: contain;
+            flex-shrink: 0;
+        }
+
+        .flight-info { min-width: 0; flex: 1; }
+        .callsign { font-size: 16px; font-weight: 700; color: #fff; font-family: 'SF Mono', 'Fira Code', monospace; }
+        .airline-name { font-size: 12px; color: #999; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .aircraft-type-badge {
+            font-size: 11px;
+            color: #aaa;
+            background: #2a2a3a;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-family: 'SF Mono', 'Fira Code', monospace;
+            margin-left: 6px;
+        }
+
+        .badge-row { display: flex; gap: 4px; align-items: center; flex-shrink: 0; }
+
+        .status-badge {
+            font-size: 10px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            padding: 3px 8px;
+            border-radius: 4px;
+            flex-shrink: 0;
+        }
+        .status-badge.landing { background: #f59e0b22; color: #f59e0b; }
+        .status-badge.approaching { background: #fb923c22; color: #fb923c; }
+        .status-badge.departing { background: #60a5fa22; color: #60a5fa; }
+        .status-badge.nearby { background: #a78bfa22; color: #a78bfa; }
+        .status-badge.transiting { background: #4ade8022; color: #4ade80; }
+
+        .route-line {
+            font-size: 12px;
+            color: #bbb;
+            margin-top: 6px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .route-arrow { color: #555; }
+        .route-origin { color: #4ade80; font-weight: 600; }
+        .route-dest { color: #f59e0b; font-weight: 600; }
+        .eta-tag {
+            font-size: 11px;
+            color: #f59e0b;
+            background: #f59e0b18;
+            padding: 2px 6px;
+            border-radius: 3px;
+            margin-left: auto;
+            font-weight: 600;
+        }
+
+        .flight-details {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr 1fr;
+            gap: 4px;
+            margin-top: 8px;
+            font-size: 12px;
+        }
+        .detail-label { color: #666; }
+        .detail-value { color: #ccc; }
+
+        .refresh-bar {
+            padding: 8px 20px;
+            border-top: 1px solid #2a2a3a;
+            font-size: 11px;
+            color: #555;
+            text-align: center;
+        }
+
+        .loading {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100px;
+            color: #666;
+        }
+
+        @media (max-width: 1200px) {
+            .view-panel { display: none; }
+        }
+        @media (max-width: 768px) {
+            .layout { flex-direction: column; }
+            #map { height: 40vh; }
+            .sidebar { width: 100%; height: 60vh; }
+            .view-panel { display: none; }
+        }
+    </style>
+</head>
+<body>
+    <div class="layout">
+        <div class="view-panel">
+            <div class="view-panel-header">
+                <h2>Visible From Balcony</h2>
+                <div class="subtitle" id="view-subtitle">Loading config...</div>
+            </div>
+            <div class="view-panel-list" id="view-panel-list">
+                <div class="view-empty">No aircraft currently in your field of view</div>
+            </div>
+        </div>
+        <div id="map"></div>
+        <div class="sidebar">
+            <div class="header">
+                <h1>Flight Tracker</h1>
+                <div class="subtitle" id="header-subtitle">Loading...</div>
+            </div>
+            <div class="stats">
+                <div class="stat">
+                    <div class="value" id="total-count">-</div>
+                    <div class="label">Tracked</div>
+                </div>
+                <div class="stat landing">
+                    <div class="value" id="landing-count">-</div>
+                    <div class="label">Landing</div>
+                </div>
+                <div class="stat visible">
+                    <div class="value" id="visible-count">-</div>
+                    <div class="label">In View</div>
+                </div>
+            </div>
+            <div class="flight-list" id="flight-list">
+                <div class="loading">Loading aircraft data...</div>
+            </div>
+            <div class="refresh-bar" id="refresh-bar">Auto-refreshes every 20s</div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // HTML escape to prevent XSS from external API data
+        function esc(s) {
+            if (s == null) return '';
+            const d = document.createElement('div');
+            d.textContent = String(s);
+            return d.innerHTML;
+        }
+
+        // All config loaded dynamically from first API response
+        let AIRPORT, LOCATION, BALCONY_BEARING, BALCONY_FOV, POLLING_INTERVAL = 20000;
+        let configLoaded = false;
+
+        const map = L.map('map', {
+            zoomControl: false
+        }).setView([0, 0], 2);
+
+        L.control.zoom({ position: 'topright' }).addTo(map);
+
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; OpenStreetMap &copy; CARTO',
+            maxZoom: 19
+        }).addTo(map);
+
+        function setupMap(data) {
+            if (configLoaded) return;
+            configLoaded = true;
+
+            AIRPORT = [data.airport.lat, data.airport.lon];
+            LOCATION = [data.location.lat, data.location.lon];
+            BALCONY_BEARING = data.location.balcony_bearing;
+            BALCONY_FOV = data.location.balcony_fov;
+            POLLING_INTERVAL = (data.polling_interval || 20) * 1000;
+
+            // Center map between location and airport
+            const midLat = (AIRPORT[0] + LOCATION[0]) / 2;
+            const midLon = (AIRPORT[1] + LOCATION[1]) / 2;
+            map.setView([midLat, midLon], 12);
+
+            // Update UI text
+            document.title = `Flight Tracker - ${data.location.name}`;
+            document.getElementById('header-subtitle').textContent =
+                `All aircraft near ${data.airport.name} (${data.airport.icao})`;
+            document.getElementById('view-subtitle').textContent =
+                `${BALCONY_BEARING}\u00B0 field of view \u00B7 ${data.location.name}`;
+
+            // Airport marker
+            L.circleMarker(AIRPORT, {
+                radius: 10, color: '#f59e0b', fillColor: '#f59e0b', fillOpacity: 0.3, weight: 2
+            }).addTo(map).bindPopup(`<b>${data.airport.name} (${data.airport.icao})</b>`);
+
+            // Home marker
+            L.circleMarker(LOCATION, {
+                radius: 8, color: '#60a5fa', fillColor: '#60a5fa', fillOpacity: 0.3, weight: 2
+            }).addTo(map).bindPopup(`<b>${data.location.name}</b><br>Viewing: ${BALCONY_BEARING}\u00B0`);
+
+            // Viewing cone
+            const R = 0.06;
+            const startAngle = BALCONY_BEARING - BALCONY_FOV / 2;
+            const endAngle = BALCONY_BEARING + BALCONY_FOV / 2;
+            const points = [LOCATION];
+            for (let a = startAngle; a <= endAngle; a += 2) {
+                const rad = (90 - a) * Math.PI / 180;
+                points.push([LOCATION[0] + R * Math.sin(rad), LOCATION[1] + R * Math.cos(rad)]);
+            }
+            points.push(LOCATION);
+            L.polygon(points, {
+                color: '#60a5fa', fillColor: '#60a5fa', fillOpacity: 0.06, weight: 1, opacity: 0.3, dashArray: '4,4'
+            }).addTo(map);
+
+            // Restart polling at configured interval
+            clearInterval(pollTimer);
+            pollTimer = setInterval(refresh, POLLING_INTERVAL);
+        }
+
+        // Reset view button
+        const resetBtn = L.control({ position: 'topright' });
+        resetBtn.onAdd = function() {
+            const btn = L.DomUtil.create('button', 'leaflet-bar');
+            btn.innerHTML = '&#8962;';
+            btn.title = 'Reset view';
+            btn.style.cssText = 'width:34px;height:34px;font-size:20px;cursor:pointer;background:#fff;border:none;display:flex;align-items:center;justify-content:center;';
+            btn.onclick = function(e) {
+                e.stopPropagation();
+                if (AIRPORT && LOCATION) {
+                    const midLat = (AIRPORT[0] + LOCATION[0]) / 2;
+                    const midLon = (AIRPORT[1] + LOCATION[1]) / 2;
+                    map.flyTo([midLat, midLon], 12, { duration: 0.6 });
+                }
+            };
+            return btn;
+        };
+        resetBtn.addTo(map);
+
+        let markers = {};
+
+        function logoUrl(iataCode) {
+            if (!iataCode) return null;
+            return `https://content.airhex.com/content/logos/airlines_${iataCode}_50_50_s.png`;
+        }
+
+        function getPlaneIcon(status, heading, visible) {
+            const colors = {
+                landing: '#f59e0b',
+                approaching: '#fb923c',
+                departing: '#60a5fa',
+                nearby: '#a78bfa',
+                on_ground: '#555',
+                landed: '#555',
+                transiting: '#4ade80',
+            };
+            const color = colors[status] || '#888';
+            const rotation = heading || 0;
+            const glow = visible ? `drop-shadow(0 0 6px #60a5fa) drop-shadow(0 0 3px #60a5fa)` : `drop-shadow(0 0 4px ${color}80)`;
+
+            return L.divIcon({
+                className: 'plane-icon',
+                html: `<svg width="28" height="28" viewBox="0 0 24 24" style="transform: rotate(${rotation}deg); filter: ${glow};">
+                    <path d="M12 2L8 9H3l2 3.5L3 16h5l4 6 4-6h5l-2-3.5L21 9h-5L12 2z" fill="${color}" stroke="${visible ? '#60a5fa' : color}" stroke-width="${visible ? 1.5 : 0.5}"/>
+                </svg>`,
+                iconSize: [28, 28],
+                iconAnchor: [14, 14],
+            });
+        }
+
+        function renderViewPanel(aircraft) {
+            const panel = document.getElementById('view-panel-list');
+            const visible = aircraft.filter(ac => ac.visible_from_balcony);
+
+            if (visible.length === 0) {
+                panel.innerHTML = '<div class="view-empty">No aircraft currently in your field of view</div>';
+                return;
+            }
+
+            panel.innerHTML = visible.map(ac => {
+                const logoImg = ac.airline_iata
+                    ? `<img class="view-logo" src="${logoUrl(ac.airline_iata)}" onerror="this.parentElement.innerHTML='<div class=view-logo-placeholder>${(ac.callsign||'?').substring(0,2)}</div>'">`
+                    : `<div class="view-logo-placeholder">${(ac.callsign || '?').substring(0,2)}</div>`;
+
+                const countryFlag = esc(ac.country_flag);
+                const airlineName = esc(ac.airline_name || ac.country);
+                const regStr = ac.registration ? ` &middot; ${esc(ac.registration)}` : '';
+
+                // Route with flags
+                let routeHtml = '';
+                if (ac.origin || ac.destination) {
+                    const origFlag = ac.origin_flag ? `<span class="view-route-flag">${esc(ac.origin_flag)}</span> ` : '';
+                    const destFlag = ac.destination_flag ? `<span class="view-route-flag">${esc(ac.destination_flag)}</span> ` : '';
+                    const orig = esc(ac.origin || '?');
+                    const dest = esc(ac.destination || '?');
+                    const etaStr = ac.eta_minutes != null ? `<span class="view-route-eta">~${ac.eta_minutes} min</span>` : '';
+                    routeHtml = `
+                        <div class="view-route">
+                            ${origFlag}<span class="view-route-origin">${orig}</span>
+                            <span class="view-route-arrow">&rarr;</span>
+                            ${destFlag}<span class="view-route-dest">${dest}</span>
+                            ${etaStr}
+                        </div>`;
+                } else if (ac.eta_minutes != null) {
+                    routeHtml = `
+                        <div class="view-route">
+                            <span style="color:#888;">Landing</span>
+                            <span class="view-route-eta">~${ac.eta_minutes} min</span>
+                        </div>`;
+                }
+
+                // Aircraft photo — validate URLs
+                let photoHtml = '';
+                if (ac.photo_url && ac.photo_url.startsWith('https://')) {
+                    const credit = ac.photo_credit ? `<div class="view-photo-credit">${esc(ac.photo_credit)}</div>` : '';
+                    const link = (ac.photo_link && ac.photo_link.startsWith('https://')) ? ac.photo_link : '#';
+                    photoHtml = `
+                        <div class="view-photo">
+                            <a href="${esc(link)}" target="_blank" rel="noopener">
+                                <img src="${esc(ac.photo_url)}" alt="${esc(ac.callsign || 'Aircraft')}" loading="lazy">
+                            </a>
+                            ${credit}
+                        </div>`;
+                }
+
+                const modelStr = ac.model
+                    ? `${esc(ac.manufacturer ? ac.manufacturer + ' ' : '')}${esc(ac.model)}`
+                    : esc(ac.aircraft_type || '-');
+
+                return `
+                <div class="view-card" onclick="flyTo(${ac.lat}, ${ac.lon})">
+                    <div class="view-card-top">
+                        ${logoImg}
+                        <div class="view-title">
+                            <div class="view-callsign">${countryFlag ? countryFlag + ' ' : ''}${esc(ac.callsign || ac.icao24)}${ac.aircraft_type ? ` <span class="aircraft-type-badge">${esc(ac.aircraft_type)}</span>` : ''}</div>
+                            <div class="view-airline">${airlineName}${regStr}</div>
+                        </div>
+                        <span class="view-status-badge ${ac.status}">${ac.status}</span>
+                    </div>
+                    ${photoHtml}
+                    ${routeHtml}
+                    <div class="view-grid">
+                        <div class="view-detail">
+                            <div class="view-detail-label">Altitude</div>
+                            <div class="view-detail-value">${ac.altitude_ft != null ? ac.altitude_ft.toLocaleString() + ' ft' : '-'}</div>
+                        </div>
+                        <div class="view-detail">
+                            <div class="view-detail-label">Speed</div>
+                            <div class="view-detail-value">${ac.velocity_kts != null ? ac.velocity_kts + ' kts' : '-'}</div>
+                        </div>
+                        <div class="view-detail">
+                            <div class="view-detail-label">Aircraft</div>
+                            <div class="view-detail-value">${modelStr}</div>
+                        </div>
+                        <div class="view-detail">
+                            <div class="view-detail-label">Distance</div>
+                            <div class="view-detail-value">${ac.dist_to_location_km} km</div>
+                        </div>
+                        <div class="view-detail">
+                            <div class="view-detail-label">Vertical</div>
+                            <div class="view-detail-value">${ac.vertical_rate_fpm != null ? (ac.vertical_rate_fpm > 0 ? '+' : '') + ac.vertical_rate_fpm + ' ft/min' : '-'}</div>
+                        </div>
+                        <div class="view-detail">
+                            <div class="view-detail-label">Heading</div>
+                            <div class="view-detail-value">${ac.heading != null ? Math.round(ac.heading) + '&deg;' : '-'}</div>
+                        </div>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        function updateUI(data) {
+            setupMap(data);
+
+            document.getElementById('total-count').textContent = data.count;
+            document.getElementById('landing-count').textContent = data.landing_count;
+            document.getElementById('visible-count').textContent = data.visible_count;
+
+            // Left panel — visible flights
+            renderViewPanel(data.aircraft);
+
+            // Map markers
+            const currentIds = new Set();
+            data.aircraft.forEach(ac => {
+                const id = ac.icao24;
+                currentIds.add(id);
+
+                if (markers[id]) {
+                    markers[id].setLatLng([ac.lat, ac.lon]);
+                    markers[id].setIcon(getPlaneIcon(ac.status, ac.heading, ac.visible_from_balcony));
+                } else {
+                    markers[id] = L.marker([ac.lat, ac.lon], {
+                        icon: getPlaneIcon(ac.status, ac.heading, ac.visible_from_balcony)
+                    }).addTo(map);
+                }
+
+                const logo = ac.airline_iata ? `<img src="${logoUrl(ac.airline_iata)}" style="width:28px;height:28px;border-radius:4px;vertical-align:middle;margin-right:6px;background:#fff;" onerror="this.style.display='none'">` : '';
+                const acType = ac.aircraft_type ? `<span style="font-size:11px;color:#555;background:#eee;padding:1px 5px;border-radius:3px;font-family:monospace;">${esc(ac.aircraft_type)}</span>` : '';
+                const airline = esc(ac.airline_name || ac.country);
+                const model = ac.model ? `<br><b>Aircraft:</b> ${esc(ac.manufacturer ? ac.manufacturer + ' ' : '')}${esc(ac.model)}` : '';
+                const reg = ac.registration ? `<br><b>Reg:</b> ${esc(ac.registration)}` : '';
+                const origin = ac.origin ? `<br><b>From:</b> ${esc(ac.origin)}` : '';
+                const dest = ac.destination ? `<br><b>To:</b> ${esc(ac.destination)}` : '';
+                const eta = ac.eta_minutes != null ? `<br><b>ETA:</b> ~${ac.eta_minutes} min` : '';
+
+                const popupContent = `
+                    <div style="font-family: system-ui; min-width: 200px;">
+                        ${logo}<b style="font-size: 14px;">${esc(ac.callsign || 'Unknown')}</b> ${acType}
+                        <span style="font-size: 11px; color: #888;">(${esc(ac.icao24)})</span><br>
+                        <span style="font-size: 12px; color: #666;">${airline}</span>
+                        <hr style="border: none; border-top: 1px solid #ddd; margin: 6px 0;">
+                        <b>Status:</b> ${ac.status}${origin}${dest}${eta}${model}${reg}<br>
+                        <b>Altitude:</b> ${ac.altitude_ft != null ? ac.altitude_ft.toLocaleString() + ' ft' : 'N/A'}<br>
+                        <b>Speed:</b> ${ac.velocity_kts != null ? ac.velocity_kts + ' kts' : 'N/A'}<br>
+                        <b>Vertical:</b> ${ac.vertical_rate_fpm != null ? (ac.vertical_rate_fpm > 0 ? '+' : '') + ac.vertical_rate_fpm + ' ft/min' : 'N/A'}<br>
+                        <b>To Airport:</b> ${ac.dist_to_airport_km} km<br>
+                        <b>To You:</b> ${ac.dist_to_location_km} km
+                    </div>`;
+                markers[id].bindPopup(popupContent);
+            });
+
+            Object.keys(markers).forEach(id => {
+                if (!currentIds.has(id)) {
+                    map.removeLayer(markers[id]);
+                    delete markers[id];
+                }
+            });
+
+            // Right sidebar — all flights
+            const list = document.getElementById('flight-list');
+            if (data.aircraft.length === 0) {
+                list.innerHTML = '<div class="loading">No aircraft detected in the area</div>';
+                return;
+            }
+
+            list.innerHTML = data.aircraft.map(ac => {
+                const logoImg = ac.airline_iata
+                    ? `<img class="airline-logo" src="${logoUrl(ac.airline_iata)}" onerror="this.style.display='none'">`
+                    : `<div class="airline-logo" style="display:flex;align-items:center;justify-content:center;font-size:14px;color:#666;">${(ac.callsign || '?').substring(0,2)}</div>`;
+                const airlineLine = esc(ac.airline_name || ac.country);
+                const typeBadge = ac.aircraft_type ? `<span class="aircraft-type-badge">${esc(ac.aircraft_type)}</span>` : '';
+
+                let routeHtml = '';
+                if (ac.origin || ac.destination) {
+                    const origFlag = ac.origin_flag ? `<span class="route-flag">${esc(ac.origin_flag)}</span> ` : '';
+                    const destFlag = ac.destination_flag ? `<span class="route-flag">${esc(ac.destination_flag)}</span> ` : '';
+                    const orig = ac.origin ? `<span class="route-origin">${esc(ac.origin)}</span>` : '?';
+                    const dest = ac.destination ? `<span class="route-dest">${esc(ac.destination)}</span>` : '?';
+                    const etaTag = ac.eta_minutes != null ? `<span class="eta-tag">~${ac.eta_minutes} min</span>` : '';
+                    routeHtml = `<div class="route-line">${origFlag}${orig} <span class="route-arrow">&rarr;</span> ${destFlag}${dest}${etaTag}</div>`;
+                }
+
+                return `
+                <div class="flight-card ${ac.status}" onclick="flyTo(${ac.lat}, ${ac.lon})">
+                    <div class="flight-top">
+                        <div class="flight-identity">
+                            ${logoImg}
+                            <div class="flight-info">
+                                <div>
+                                    <span class="callsign">${esc(ac.callsign || ac.icao24)}</span>${typeBadge}
+                                </div>
+                                <div class="airline-name">${airlineLine}${ac.registration ? ' &middot; ' + esc(ac.registration) : ''}</div>
+                            </div>
+                        </div>
+                        <span class="status-badge ${ac.status}">${ac.status}</span>
+                    </div>
+                    ${routeHtml}
+                    <div class="flight-details">
+                        <div>
+                            <div class="detail-label">Alt</div>
+                            <div class="detail-value">${ac.altitude_ft != null ? ac.altitude_ft.toLocaleString() + ' ft' : '-'}</div>
+                        </div>
+                        <div>
+                            <div class="detail-label">Speed</div>
+                            <div class="detail-value">${ac.velocity_kts != null ? ac.velocity_kts + ' kts' : '-'}</div>
+                        </div>
+                        <div>
+                            <div class="detail-label">Type</div>
+                            <div class="detail-value">${ac.aircraft_type || '-'}</div>
+                        </div>
+                        <div>
+                            <div class="detail-label">Dist</div>
+                            <div class="detail-value">${ac.dist_to_location_km} km</div>
+                        </div>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        function flyTo(lat, lon) {
+            map.flyTo([lat, lon], 14, { duration: 0.8 });
+        }
+
+        async function refresh() {
+            try {
+                const resp = await fetch('/api/aircraft');
+                const data = await resp.json();
+                updateUI(data);
+                const interval = (data.polling_interval || 20);
+                document.getElementById('refresh-bar').textContent =
+                    `Last updated: ${new Date().toLocaleTimeString()} · Every ${interval}s · API calls today: ${data.api_calls_today}`;
+            } catch (e) {
+                document.getElementById('refresh-bar').textContent = `Error fetching data: ${e.message}`;
+            }
+        }
+
+        refresh();
+        let pollTimer = setInterval(refresh, 20000);
+    </script>
+</body>
+</html>

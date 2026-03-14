@@ -1,0 +1,19 @@
+{
+  "location": {
+    "name": "My Place",
+    "lat": 0.0,
+    "lon": 0.0
+  },
+  "balcony": {
+    "bearing": 180,
+    "fov": 120
+  },
+  "airport": {
+    "icao": "KJFK",
+    "name": "JFK Airport",
+    "lat": 40.6413,
+    "lon": -73.7781
+  },
+  "polling_interval": 20,
+  "port": 5555
+}
